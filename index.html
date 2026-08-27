@@ -167,7 +167,8 @@
             </div>
             <div style="margin-top: 15px; display:flex; justify-content:space-between; flex-wrap:wrap; gap:8px;">
                 <button class="btn btn-red interactive" onclick="closeAdminModal()">取消</button>
-                <button class="btn interactive" style="background:#2196f3;" onclick="generateShareLinks()">🔗 复制教师/学生网址</button>
+                <button class="btn interactive" style="background:#2196f3;" onclick="copyStudentLink()">📤 复制学生链接</button>
+                <button class="btn interactive" style="background:#7e57c2;" onclick="copyTeacherLink()">🔐 复制老师链接</button>
                 <button class="btn btn-green interactive" onclick="saveAdminChanges()">保存并生效</button>
             </div>
         </div>
@@ -262,12 +263,17 @@
 
         async function buildShareUrls() {
             const base = `${window.location.origin}${window.location.pathname}`;
-            const newTeacherKey = createTeacherAccessKey();
-            gameConfig.teacherAccessHash = await hashPin(newTeacherKey);
+            // 在同一位老师已打开的编辑链接里，重复复制时保持同一对链接有效；
+            // 旧式 ?teacher=1 入口第一次复制时才升级为新的专用密钥链接。
+            let activeTeacherKey = teacherAccessKey;
+            if (!gameConfig.teacherAccessHash || !activeTeacherKey || await hashPin(activeTeacherKey) !== gameConfig.teacherAccessHash) {
+                activeTeacherKey = createTeacherAccessKey();
+                gameConfig.teacherAccessHash = await hashPin(activeTeacherKey);
+            }
             const encoded = encodeConfig(getShareConfig());
             return {
                 student: `${base}?d=${encoded}`,
-                teacher: `${base}?teacher=1&teacherKey=${newTeacherKey}&d=${encoded}`
+                teacher: `${base}?teacher=1&teacherKey=${activeTeacherKey}&d=${encoded}`
             };
         }
 
@@ -753,23 +759,35 @@
             }
         }
 
-        async function generateShareLinks() {
+        async function prepareShareLinks() {
             collectFormData();
             await applyTeacherPinFromForm();
             const newRoomId = document.getElementById('inputRoomId').value.trim() || 'default_room';
             localStorage.setItem('fruit_game_' + newRoomId, JSON.stringify(gameConfig));
             const urls = await buildShareUrls();
-            const note = gameConfig.bgImage
+            return { urls, note: gameConfig.bgImage
                 ? "\n\n💡 你上传的自定义图片只在你自己电脑上生效，无法通过链接分享——学生将看到你选的预设背景。"
-                : "";
-            const shareText = `教师链接（可编辑）：\n${urls.teacher}\n\n学生链接（只读）：\n${urls.student}`;
+                : "" };
+        }
 
-            navigator.clipboard.writeText(shareText).then(() => {
-                alert(`🔗 教师链接和学生链接已复制！\n\n请只把「学生链接」发给学生。${note}`);
+        async function copyStudentLink() {
+            const { urls, note } = await prepareShareLinks();
+            navigator.clipboard.writeText(urls.student).then(() => {
+                alert(`📤 学生链接已复制！\n\n直接粘贴到微信/QQ群发给学生即可。${note}`);
             }).catch(() => {
-                prompt("请复制以下两条网址（仅将学生链接发给学生）：", shareText);
+                prompt("请复制学生链接：", urls.student);
             });
         }
+
+        async function copyTeacherLink() {
+            const { urls } = await prepareShareLinks();
+            navigator.clipboard.writeText(urls.teacher).then(() => {
+                alert("🔐 老师链接已复制！请勿发给学生。");
+            }).catch(() => {
+                prompt("请复制老师链接（请勿发给学生）：", urls.teacher);
+            });
+        }
+
     </script>
 </body>
 </html>
